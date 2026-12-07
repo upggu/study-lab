@@ -1,27 +1,32 @@
-# AWS Emulator로 사진 한 장 따라가기
+# AWS CLI로 사진 한 장 따라가기
 
-Docker를 실행한 뒤 이 폴더에서 시작한다. 첫 빌드는 AWS 공식 Linux 패키지(1.0.1109)와 Python SDK를 다운로드한다. 실습에서는 같은 컨테이너 안의 SDK와 에뮬레이터가 루프백으로 통신한다. AWS 계정이나 호스트의 AWS 설정은 필요 없다.
+**AWS CLI v2 준비 → AWS Emulator 연결 → CLI로 첫 요청** 순서로 진행한다. macOS 또는 Ubuntu 호스트에서 Docker와 AWS CLI v2를 준비하고 이 폴더에서 시작한다. AWS 계정이나 실제 계정 키는 필요 없다.
 
 ```sh
+aws --version
 docker build -t study-aws:1.0.1109 .
-docker run -d --rm --name study-aws --memory=2g study-aws:1.0.1109
-docker exec study-aws python lab.py endpoint
-docker exec study-aws python lab.py object
-docker exec study-aws python lab.py roles
+docker run -d --rm --name study-aws --memory=2g \
+  -e EMULATOR_BIND_ADDRESS=0.0.0.0 \
+  -p 127.0.0.1:9297:9297 study-aws:1.0.1109
+./lab-shell.sh
 ```
 
-| 단계 | 관찰 |
-|---|---|
-| endpoint | 로컬 HTTPS 주소, 요청 리전, STS가 돌려준 호출자 ARN |
-| object | photo.svg를 저장하고 내려받은 바이트가 원본과 일치 |
-| roles | 같은 객체 읽기가 PhotoReader는 성공, PhotoWriter는 AccessDenied |
-
-컨테이너 시작 직후 연결 오류가 나면 잠시 기다려 endpoint를 다시 실행한다. roles는 object로 사진을 저장한 뒤 실행한다. 각 단계는 반복할 수 있다. 같은 이름의 컨테이너가 이미 실행 중이면 기존 컨테이너에서 이어 간다.
+셸은 로컬 HTTPS 상태를 확인하고 이번 컨테이너의 자격증명·CA를 사용한다. 시작 직후 파일 복사가 실패하면 잠시 뒤 다시 실행한다. 다음 명령은 열린 실습 셸에서 실행한다.
 
 ```sh
-docker stop study-aws
+echo "$AWS_ENDPOINT_URL"
+aws sts get-caller-identity --query Arn --output text
+aws s3api create-bucket --bucket study-photos
+aws s3api put-object --bucket study-photos --key originals/hill.svg --body photo.svg
+aws s3api get-object --bucket study-photos --key originals/hill.svg "$LAB_OUTPUT/photo.svg"
+cmp photo.svg "$LAB_OUTPUT/photo.svg" && echo '원본과 일치'
+docker exec study-aws python lab.py prepare-roles
+./as-role.sh PhotoReader s3api get-object --bucket study-photos --key originals/hill.svg "$LAB_OUTPUT/read.svg"
+./as-role.sh PhotoWriter s3api get-object --bucket study-photos --key originals/hill.svg "$LAB_OUTPUT/read.svg"
 ```
 
-종료하면 메모리의 버킷·객체·역할과 컨테이너가 정리된다. 다시 시작하려면 run부터 실행한다. Docker 이미지는 다음 실습에 재사용한다.
+마지막 요청의 예상 결과는 `AccessDenied`다. `exit`로 셸을 닫으면 임시 파일이 정리된다. 컨테이너가 실행 중이면 `./lab-shell.sh`로 다시 들어갈 수 있다. 원래 터미널에서 `docker stop study-aws`를 실행하면 컨테이너와 메모리의 버킷·역할이 사라진다. 새 실습은 `docker run`부터 시작한다.
+
+기존 Python SDK 예제는 같은 컨테이너에서 `docker exec study-aws python lab.py endpoint`, `object`, `roles` 순으로 실행할 수 있다(마지막 인자를 교체한다).
 
 [공식 Docker 안내](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html) · [권한 평가의 한계](https://docs.aws.amazon.com/emulator/latest/userguide/security.html)
