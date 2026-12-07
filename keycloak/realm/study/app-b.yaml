@@ -40,6 +40,7 @@ clients:
       - https://app-a.keycloak.test:30081/callback
     webOrigins:
       - https://app-a.keycloak.test:30081
+    protocolMappers: []
     attributes:
       pkce.code.challenge.method: S256
 
@@ -58,5 +59,16 @@ clients:
       - https://app-b.keycloak.test:30082/callback
     webOrigins:
       - https://app-b.keycloak.test:30082
+    protocolMappers: []
     attributes:
       pkce.code.challenge.method: S256
+
+roles: {realm: []}
+
+groups: []
+
+identityProviders: []
+
+identityProviderMappers: []
+
+components: {}

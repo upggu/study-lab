@@ -1,56 +1,85 @@
 # Keycloak 실습 검증 기록
 
-최신 확인일: **2026-10-05**
+최신 확인일: **2026-11-17**. 실행한 결과만 기록하며 비밀번호·개인키·token과 원본 로그는 싣지 않는다.
+이전 구성의 실행 기록은 Git 이력에 있다.
 
-실제 실행한 환경과 아직 실행하지 않은 환경을 분리한다. 비밀번호·개인키와 긴 원본 로그는 기록하지 않는다.
-2026-10-05 개편 이전(P03~P11, D09~D24)의 기록은 옛 구조의 이력이라 이 문서에서 제거했다. 필요하면 git 이력에서 본다.
+## 환경과 시작 상태
 
-## 2026-10-05 keycloak-config-cli 개편 (macOS)
+macOS 27.0.1 arm64, Colima 0.10.3 (4 CPU / 8 GiB), Docker Engine 29.5.2,
+Compose 5.5.1, Node 24.21.0, Keycloak 26.5.5, keycloak-config-cli 6.5.1-26.5.5, PostgreSQL 18.6.
+Docker가 정지한 상태에서 Colima를 시작했다. 기존 `.state`의 web CA·secret을 재사용하고 새
+`keycloak-lab-broker-db` 볼륨에서 `up`과 여섯 단계 전체를 실행했다. 이전 DB와 디렉터리 볼륨은 삭제하지 않았다.
+외부 신원 대역은 같은 Keycloak의 `partner-idp` realm 하나다.
 
-환경: macOS 26.6 arm64, Colima 0.10.3 (4 CPU / 8 GiB), Docker Engine 29.5.2, Compose 5.5.1, buildx 0.37.
-Keycloak 26.5.5, keycloak-config-cli 6.5.1-26.5.5, PostgreSQL 18.6, Samba 4.19.5. 빈 상태(새 volume 이름)에서 시작했다.
+## 단계별 적용과 검사
 
-| 검사 | 상태 | 실제 결과 |
+각 행은 `./lab.sh apply <단계>` 뒤 `./lab.sh verify <검사>`를 실행했다. `app-b`의 검사 이름은 `sso`다.
+모든 apply는 realm export YAML을 keycloak-config-cli로 적용했고 exit 0이었다.
+
+| 단계 / 검사 | 관찰 결과 |
+|---|---|
+| `up` | postgres·keycloak healthy, stage none |
+| `base` | study realm 생성, discovery issuer `https://keycloak.keycloak.test:30080/realms/study` |
+| `app-a` | local-user Code + PKCE S256 로그인, 틀린 비밀번호 거부 |
+| `app-b` / `sso` | 앱 A에서 한 번 인증한 cookie로 앱 B 로그인, 추가 비밀번호 없음 |
+| `api` | 무토큰 401, local-user user 200/admin 403, audience lab-api와 app-user role |
+| `broker` | carol·dave가 partner-idp에서 인증, study token으로 API 403/403, 외부 비밀번호 오답 거부 |
+| `groups` | carol groups `/api-admins,/app-users`, role app-user·api-admin, API 200/200 |
+| `groups` | dave groups `/app-users`, role app-user만, API 200/403 |
+
+broker/groups 모두 새로운 cookie jar로 실제 Authorization Code redirect와 로그인 form을 거친다.
+API 결과 검사는 매번 study issuer와 lab-api audience도 확인한다. 비밀번호 grant로 앱 로그인을 대체하지 않았다.
+
+## 깨뜨리기와 복구
+
+누적 단계 계약에 따라 아래 장애는 현재 `realm/study/groups.yaml`에서 해당 필드만 변경하고
+`apply groups`로 적용했다. 매 항목 뒤 원본 파일을 복원하고 재적용한 뒤 정상 검사를 통과했다.
+
+| 변경 | 장애 관찰 | 복구 결과 |
 |---|---|---|
-| `lab.sh up` | 통과 | CA·secret 생성, samba·postgres·keycloak healthy. Keycloak 26.5.5가 PostgreSQL 18.6에 경고 없이 기동 |
-| `apply base` → `verify base` | 통과 | `study` realm과 `local-user` 생성, discovery issuer 일치 |
-| `apply app-a` → `verify app-a` | 통과 | `Create client 'app-a …'`, Code + PKCE S256 로그인, 오답 거부 |
-| `apply app-b` → `verify sso` | 통과 | 앱 A credential 1회 뒤 앱 B 302 로그인 |
-| `apply api` → `verify api` | 통과 | role 2개·`lab-api`·audience mapper 생성, 무토큰 401, user 200, admin 403 |
-| `apply ldap` → `sync` → `verify ldap` | 통과 | provider와 mapper 5개 생성, user sync added=5, alice·bob 로그인, API 403 |
-| `apply groups` → `sync` → `verify groups` | 통과 | group 2개 생성, group sync updated=2(파일이 만든 group 재사용), alice 200/200, bob 200/403, groups claim |
-| `apply broker` → `verify broker` | 통과 | `partner-idp` realm·client·사용자 생성, identity provider와 mapper 2개 생성, carol 200/200, dave 200/403, 오답 거부 |
-| redirect 깨뜨리기 | 통과 | `/wrong-callback`으로 적용 뒤 Keycloak HTTP 400, 파일 복구·재적용 뒤 로그인 정상 |
-| 콘솔식 role 회수 → apply 복원 | 통과 | Admin REST로 `app-user` 회수 뒤 user 403, `apply` 로그 `Add realm-level roles [app-user]` 뒤 200 |
-| groups claim 끄기 | 통과 | `access.token.claim: "false"` 적용 뒤 alice groups claim 빈 배열, API는 200 유지, 복구 뒤 정상 |
-| `--rewind` 거부 | 통과 | `apply app-a`가 현재 stage broker보다 앞이라 exit 1 |
-| `down` → `up` → `verify groups`·`verify broker` | 통과 | stage 보존, 6 service 복원, 로그인·권한 동일 |
-| `reset` dry run | 통과 | 삭제 대상만 출력 |
-| 사이트 `npm run check` | 별도 | 컨테이너 결과의 대체 근거로 쓰지 않는다 |
+| local-user `enabled: false` | `verify app-a`에서 사용자 인증 거부 | true 복원 후 verify app-a 정상 |
+| 앱 B redirect URI를 `/wrong-callback`으로 변경 | `verify sso`에서 HTTP 400 | callback 복원 후 verify sso 정상 |
+| 앱 A redirect URI를 `/wrong-callback`으로 변경 | `verify app-a` 실패: Keycloak HTTP 400 | 원래 callback 복원 후 groups 정상 |
+| local-user의 직접 app-user role 제거 | `verify api` 실패: user/admin 403/403 | role 복원 후 groups 정상, 재시작 후 verify api 정상 |
+| partner-idp `enabled: false` | `verify groups`에서 외부 로그인 실패 | true 복원 후 두 사용자 groups 정상 |
+| admin group mapper 조건을 `/missing-admins`로 변경 | 이미 로그인했던 carol도 새 외부 로그인 후 `/app-users`만, admin role 없음, API 200/403 | 조건 복원 후 carol 200/200 |
+| `/api-admins`의 `realmRoles: []` | carol의 두 group은 유지, api-admin role만 없어져 API 200/403 | role 상속 복원 후 200/200 |
+| `study-groups`의 `access.token.claim: false` | groups claim 빈 배열, carol 200/200·dave 200/403과 role은 유지 | true 복원 후 groups claim 정상 |
 
-개편 중 발견해 고친 것:
+권한 연결을 끊는 검사는 `verify groups-no-admin`, `verify groups-no-role`, `verify groups-no-claim`으로
+각 장애 상태를 명시적으로 검사했다. 단순히 정상 검사가 실패한 것만으로 장애 원인을 판정하지 않았다.
+FORCE의 회수와 재부여는 같은 기존 사용자에 대해 새 외부 로그인으로 확인했다. 기존 token의 즉시 무효화는 검증하지 않는다.
 
-- realm 파일 주석에 `$(file:…)`을 적었더니 config-cli가 치환 단계에서 `NoSuchFileException: …`으로 실패했다. 치환은
-  YAML 해석 전 전체 텍스트에 적용된다. 주석에서 제거했다.
-- `subComponents: {}`로 LDAP provider를 적용하자 Keycloak이 자동 생성한 속성 mapper가 모두 삭제돼 user sync가
-  `failed=5`였다. 필요한 mapper 5개를 파일에 명시해 해결했다.
-- 로그인 검사의 오답 비밀번호 확인이 새 cookie jar로 POST해 Keycloak auth session을 잃었다. 같은 jar를 쓰도록 고쳤다.
-- `kc_idp_hint`가 붙은 요청은 Keycloak이 303으로 상대 IdP로 보낸다. 검사가 로그인 폼까지 redirect를 따라가게 했다.
+## 되감기와 보존
 
-## 2026-10-08 회사 프록시 뒤 Ubuntu + Docker Engine (부분)
+| 명령 | 결과 |
+|---|---|
+| groups에서 `apply broker` | exit 1, `--rewind` 요구 |
+| `apply broker --rewind` → `verify broker` | group과 mapper 제거, 기존 외부 사용자 API 403/403, IdP 유지 |
+| `apply groups` → `verify groups` | 그룹·역할·claim 복구, carol 200/200·dave 200/403 |
+| `down` → `up` | stage groups, 5개 service healthy, 재적용 없이 DB 보존 |
+| 재시작 후 `verify base/app-a/sso/api/groups` | 모두 통과 |
+| 재시작 전후 `.state/secrets/*`, `web-ca/*`, `stage` 해시 비교 | 모두 동일, 값과 해시는 문서에 공개하지 않음 |
+| `reset` | dry run만 실행, 삭제 대상 출력 |
 
-TLS 재서명 proxy 뒤의 Ubuntu에서 `CORP_CA_FILE`을 지정한 `./lab.sh up`이 통과했다(image pull·두 build·세 service healthy).
-이어진 `./lab.sh apply base`는 keycloak-config-cli가 `Could not bind properties to 'KeycloakConfigProperties'`로
-실패했다. 원인은 config-cli image가 `nobody`(65534)로 실행되는데 Docker Engine이 file secret을 host 소유자·0600
-그대로 bind mount해 `/run/config-cli/keycloak.password`를 읽지 못한 것이다. Colima는 mount 권한을 느슨하게 보여
-줘 macOS에서는 드러나지 않았다. `lab.sh`가 `LAB_UID`·`LAB_GID`로 host uid/gid를 넘겨 `config` service를 host
-사용자로 실행하도록 고쳤고, macOS(uid 501)에서 `up` → `apply broker`(재적용) → `verify broker` 통과를 확인했다.
-Ubuntu에서 `apply base` 이후 단계 재확인은 아직이다.
+초기 client의 `protocolMappers: []`도 별도 임시 realm에서 검증했다. API 단계 설정을 적용한 뒤
+app-b 단계 설정으로 되돌리고 Admin REST로 두 앱의 mapper 목록이 빈 배열임을 확인했다.
+임시 realm과 검사용 파일은 제거했다. 실제 study realm의 권한 되감기는 위 broker 단계로 검사했다.
 
-## 미실행
+## 실행 중 발견하고 고친 점
 
-- **네이티브 Ubuntu 24.04 + rootful Docker Engine**: 위 부분 기록 뒤 `apply base`부터 README의 단계 순서 그대로
-  재확인이 남았다. 확인할 차이는 Samba TLS key의 root 소유 복사와 config-cli의 host 사용자 실행이다.
-- **브라우저 재확인**: 이전 구조에서 macOS Chrome으로 Admin Console·Account Console·앱 A 로그인을 확인한 기록이
-  있다. 개편 뒤 Chrome 재확인과 `partner-idp` 로그인 버튼 화면 확인은 하지 않았다. Ubuntu NSS DB 등록도 미실행이다.
-- Microsoft AD DS, 실제 AD FS, SAML brokering, 운영 HA는 범위 밖이다.
+- 기존 SSO 검사에서 앱 callback으로 향하는 정상 redirect까지 로그인 form 탐색기가 따라가려 했다.
+  해당 앱의 정확한 callback이면 응답을 반환하고 기존 finishLogin이 처리하도록 고친 뒤 sso가 통과했다.
+- config-cli에서 컬렉션 필드를 생략하면 기존 객체가 남는다. 모든 단계에 사용하지 않는 컬렉션도 빈 목록/객체로
+  명시했다. 이전 DB에서 `base --rewind` 실행 시 client·role·group·기존 디렉터리 component·IdP 삭제 로그를 확인했다.
+- IdP를 삭제해도 기존 외부 사용자 자체는 남을 수 있다. 이전 DB에서 base로 되감고 broker를 다시 적용하자
+  첫 로그인 계정 연결 확인 화면에서 검사가 멈췄다. 자동 계정 연결로 우회하지 않고 새 DB에서 전체 실습을 검증했다.
+  이전 환경 전환 절차와 보존 범위는 README에 있다.
+- broker 단계에서는 권한을 직접 부여하지 않는다. 직접 role이 남아 group 권한 회수를 가리는 일을 피하고,
+  groups 단계에서 처음으로 claim→group→role→claim을 만든다.
+
+## 사이트와 미검증 범위
+
+사이트 `npm run check`(콘텐츠 검사·빌드·렌더된 링크 검사)가 통과했다. 컨테이너 실습 결과와 별개의 증거다.
+네이티브 Ubuntu + Docker Engine, TLS 재서명 프록시, 사람의 브라우저 UI, 실제 외부 IdP·AD FS,
+SAML·운영 HA는 이번 변경에서 재실행하지 않았다. 이 기록은 macOS Compose와 스크립트 로그인 결과다.

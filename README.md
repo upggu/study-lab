@@ -7,7 +7,7 @@
 | 폴더 | 사이트 덱 | 내용 |
 |---|---|---|
 | [`kagent/`](kagent/) | [kagent 실습](https://study.upggu.com/kagent-lab/) | Agent·MCPServer·RBAC·NetworkPolicy manifest, Node/TypeScript backend probe, staging values |
-| [`keycloak/`](keycloak/) | [Keycloak 실습](https://study.upggu.com/keycloak-lab/) | Keycloak·Samba AD DC·앱·API Compose 환경과 keycloak-config-cli realm 파일 |
+| [`keycloak/`](keycloak/) | [Keycloak 실습](https://study.upggu.com/keycloak-lab/) | Keycloak·partner-idp realm·앱·API Compose 환경과 keycloak-config-cli realm 파일 |
 | [`observability/`](observability/) | [관측 가능성 11장](https://study.upggu.com/observability/11-instrument-your-app/) | OpenTelemetry 계측 학습용 Flask 앱과 트래픽 스크립트 |
 
 각 폴더의 README가 명령과 파일 구조의 정본이다. 실행 순서·관찰 포인트·판정 기준은 사이트 본문을 따른다.

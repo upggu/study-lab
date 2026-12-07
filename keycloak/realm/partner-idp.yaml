@@ -6,7 +6,7 @@
 # issuer뿐이고, 우리가 주는 것은 콜백 주소(redirectUris)뿐이다.
 #
 # 사용자 carol은 partner-admins group에 있고 dave는 없다. 이 group이 ID token의 groups claim으로
-# 나가고, study realm의 mapper가 그 claim을 api-admin role로 바꾼다 (realm/study/broker.yaml).
+# 나가고, study realm의 group mapper가 그룹 소속을 만들고 role을 상속시킨다 (realm/study/groups.yaml).
 
 realm: partner-idp
 displayName: Partner SSO (stand-in for the other team's IdP)
@@ -14,6 +14,7 @@ enabled: true
 sslRequired: external
 
 groups:
+  - name: partner-users
   - name: partner-admins
 
 users:
@@ -24,6 +25,7 @@ users:
     email: carol@partner.example
     emailVerified: true
     groups:
+      - /partner-users
       - /partner-admins
     credentials:
       - type: password
@@ -34,6 +36,8 @@ users:
     firstName: Dave
     lastName: Partner
     email: dave@partner.example
+    groups:
+      - /partner-users
     emailVerified: true
     credentials:
       - type: password

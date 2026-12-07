@@ -2,7 +2,7 @@
 // it follows the real Authorization Code + PKCE redirects, posts the Keycloak login form, and
 // reads the app session and API results. It never changes Keycloak configuration.
 //
-//   node login-check.mjs base|app-a|sso|api|ldap|groups|broker
+//   node login-check.mjs base|app-a|sso|api|broker|groups
 
 import fs from 'node:fs'
 
@@ -67,6 +67,7 @@ async function startLogin(app, appJar, keycloakJar, extraParams = {}) {
   let page = await request(url, keycloakJar)
   for (let hop = 0; hop < 5 && [302, 303].includes(page.status); hop += 1) {
     const location = page.headers.get('location')
+    if (location?.startsWith(`${apps[app]}/callback?`)) return page
     assert(location?.startsWith(keycloak), `redirected outside the lab before any login form: ${location}`)
     page = await request(location, keycloakJar)
   }
@@ -160,24 +161,23 @@ switch (check) {
     console.log('api: no token=401, local-user /api/user=200 /api/admin=403, aud=lab-api')
     break
   }
-  case 'ldap': {
-    for (const [username, file] of [['alice', 'samba-alice-password'], ['bob', 'samba-bob-password']]) {
-      const results = await apiResults(await passwordLogin('app-a', username, secret(file)))
-      await wrongPasswordIsRejected(username)
-      console.log(`ldap: ${username} logged in via LDAPS bind; /api/user=${results.user} /api/admin=${results.admin} (no roles yet)`)
-    }
-    break
-  }
+  case 'groups-no-claim':
+  case 'groups-no-admin':
+  case 'groups-no-role':
   case 'groups': {
     for (const [username, file, admin, groups] of [
-      ['alice', 'samba-alice-password', 200, ['/api-admins', '/app-users']],
-      ['bob', 'samba-bob-password', 403, ['/app-users']],
+      ['carol', 'partner-carol-password', 200, ['/api-admins', '/app-users']],
+      ['dave', 'partner-dave-password', 403, ['/app-users']],
     ]) {
-      const results = await apiResults(await passwordLogin('app-a', username, secret(file)))
-      expectApi(username, results, 200, admin)
+      const results = await apiResults(await passwordLogin('app-a', username, secret(file), new Jar(), { kc_idp_hint: 'partner-idp' }))
+      const expectedAdmin = check === 'groups-no-admin' || check === 'groups-no-role' ? 403 : admin
+      const expectedGroups = check === 'groups-no-claim' ? [] : check === 'groups-no-admin' ? ['/app-users'] : groups
+      expectApi(username, results, 200, expectedAdmin)
+      assert(results.claims.realm_access.roles.includes('app-user'), `${username}: missing inherited app-user`)
+      assert(results.claims.realm_access.roles.includes('api-admin') === (expectedAdmin === 200), `${username}: unexpected api-admin role`)
       const observed = [...results.claims.groups].sort()
-      assert(JSON.stringify(observed) === JSON.stringify(groups), `${username}: groups claim ${JSON.stringify(observed)}`)
-      console.log(`groups: ${username} groups=${observed.join(',')} /api/user=200 /api/admin=${admin}`)
+      assert(JSON.stringify(observed) === JSON.stringify(expectedGroups), `${username}: groups claim ${JSON.stringify(observed)}`)
+      console.log(`${check}: ${username} groups=${observed.join(',')} /api/user=200 /api/admin=${expectedAdmin}`)
     }
     break
   }
@@ -185,16 +185,16 @@ switch (check) {
     // kc_idp_hint skips the Keycloak login page and goes straight to the partner IdP, which is
     // what a browser does when it clicks the "Partner SSO" button.
     const hint = { kc_idp_hint: 'partner-idp' }
-    for (const [username, file, admin] of [['carol', 'partner-carol-password', 200], ['dave', 'partner-dave-password', 403]]) {
+    for (const [username, file] of [['carol', 'partner-carol-password'], ['dave', 'partner-dave-password']]) {
       const results = await apiResults(await passwordLogin('app-a', username, secret(file), new Jar(), hint))
-      expectApi(username, results, 200, admin)
-      console.log(`broker: ${username} authenticated at partner-idp, study issued the token; /api/user=200 /api/admin=${admin}`)
+      expectApi(username, results, 403, 403)
+      console.log(`broker: ${username} authenticated at partner-idp, study issued the token; /api/user=403 /api/admin=403 (no mapped roles yet)`)
     }
     await wrongPasswordIsRejected('carol', hint)
     console.log('broker: wrong partner password rejected by partner-idp')
     break
   }
   default:
-    console.error('usage: node login-check.mjs base|app-a|sso|api|ldap|groups|broker')
+    console.error('usage: node login-check.mjs base|app-a|sso|api|broker|groups')
     process.exit(2)
 }

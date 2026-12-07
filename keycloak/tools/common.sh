@@ -5,8 +5,8 @@
 state_directory=$lab_directory/.state
 stage_file=$state_directory/stage
 project_name=keycloak-lab
-stages='base app-a app-b api ldap groups broker'
-checks='base app-a sso api ldap groups broker'
+stages='base app-a app-b api broker groups'
+checks='base app-a sso api broker groups groups-no-claim groups-no-admin groups-no-role'
 
 fail() { echo "$*" >&2; exit 1; }
 
@@ -36,7 +36,7 @@ check_capacity() {
 stage_rank() {
   case $1 in
     base) echo 0 ;; app-a) echo 1 ;; app-b) echo 2 ;; api) echo 3 ;;
-    ldap) echo 4 ;; groups) echo 5 ;; broker) echo 6 ;; *) echo -1 ;;
+    broker) echo 4 ;; groups) echo 5 ;; *) echo -1 ;;
   esac
 }
 
@@ -51,10 +51,10 @@ write_stage() {
 # Long-running services expected once a stage is applied. Apps appear with their stage.
 services_for_stage() {
   case $1 in
-    none|base) echo 'samba postgres keycloak' ;;
-    app-a) echo 'samba postgres keycloak app-a' ;;
-    app-b) echo 'samba postgres keycloak app-a app-b' ;;
-    *) echo 'samba postgres keycloak app-a app-b api' ;;
+    none|base) echo 'postgres keycloak' ;;
+    app-a) echo 'postgres keycloak app-a' ;;
+    app-b) echo 'postgres keycloak app-a app-b' ;;
+    *) echo 'postgres keycloak app-a app-b api' ;;
   esac
 }
 
@@ -65,7 +65,7 @@ service_started_by_stage() {
 # keycloak-config-cli file list for a stage (mounted at /config in the config service).
 stage_files() {
   case $1 in
-    broker) echo 'file:/config/partner-idp.yaml,file:/config/study/broker.yaml' ;;
+    broker|groups) echo "file:/config/partner-idp.yaml,file:/config/study/$1.yaml" ;;
     *) echo "file:/config/study/$1.yaml" ;;
   esac
 }

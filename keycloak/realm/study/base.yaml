@@ -27,3 +27,15 @@ users:
       - type: password
         value: "$(file:UTF-8:/run/secrets/local-user-password)"
         temporary: false
+
+clients: []
+
+roles: {realm: []}
+
+groups: []
+
+identityProviders: []
+
+identityProviderMappers: []
+
+components: {}

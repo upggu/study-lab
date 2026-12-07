@@ -1,5 +1,5 @@
 #!/bin/sh
-# Generate the private lab state under .state/ (Git-ignored): passwords, client secrets, the two CAs
+# Generate the private lab state under .state/ (Git-ignored): passwords, client secrets, the web CA
 # and their server certificates, and the optional corporate proxy CA copy. Idempotent; existing
 # files are kept so a re-run never invalidates data already stored in the Docker volumes.
 set -eu
@@ -8,12 +8,11 @@ lab_directory=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 state_directory=$lab_directory/.state
 secret_directory=$state_directory/secrets
 web_ca=$state_directory/web-ca
-directory_ca=$state_directory/directory-ca
 build_directory=$state_directory/build
 
 umask 077
-mkdir -p "$secret_directory" "$web_ca" "$directory_ca" "$build_directory"
-chmod 0700 "$state_directory" "$secret_directory" "$web_ca" "$directory_ca" "$build_directory"
+mkdir -p "$secret_directory" "$web_ca" "$build_directory"
+chmod 0700 "$state_directory" "$secret_directory" "$web_ca" "$build_directory"
 
 # --- corporate proxy CA (image builds only; see compose.yaml x-build-proxy-args) ---------------
 proxy_ca_file=$build_directory/corporate-proxy-ca.crt
@@ -35,7 +34,6 @@ create_secret() {
   chmod 0600 "$secret_directory/$1"
 }
 for secret_name in \
-  samba-admin-password samba-alice-password samba-bob-password \
   keycloak-db-password keycloak-admin-password local-user-password \
   app-a-client-secret app-a-session-secret app-b-client-secret app-b-session-secret \
   partner-carol-password partner-dave-password study-broker-client-secret
@@ -83,7 +81,5 @@ create_server_certificate "$web_ca" keycloak keycloak.keycloak.test
 create_server_certificate "$web_ca" app-a app-a.keycloak.test
 create_server_certificate "$web_ca" app-b app-b.keycloak.test
 
-create_ca "$directory_ca" keycloak-lab-directory-ca
-create_server_certificate "$directory_ca" dc1 dc1.ad.keycloak.test
 
 printf 'private lab state is ready in %s\n' "$state_directory"

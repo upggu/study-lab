@@ -1,16 +1,15 @@
 #!/bin/sh
-# Keycloak lab. Compose runs the stand-ins (Samba AD DC, partner IdP realm) and our apps;
+# Keycloak lab. Compose runs the stand-ins (partner IdP realm) and our apps;
 # keycloak-config-cli applies our realm from realm/study/<stage>.yaml.
 #
-#   ./lab.sh up                  prepare CA/secrets, start samba·postgres·keycloak (+ this stage's apps after a down)
+#   ./lab.sh up                  prepare CA/secrets, start postgres·keycloak (+ this stage's apps after a down)
 #   ./lab.sh apply <stage>       apply realm/study/<stage>.yaml, then start the app that stage introduces
-#   ./lab.sh sync                LDAP user/group sync (an operation, not configuration)
-#   ./lab.sh verify <check>      scripted login check: base|app-a|sso|api|ldap|groups|broker
+#   ./lab.sh verify <check>      scripted login check: base|app-a|sso|api|broker|groups
 #   ./lab.sh status              stage and container health
 #   ./lab.sh down                stop containers; keep volumes and .state
 #   ./lab.sh reset [--confirm DELETE-keycloak-lab]   delete containers, volumes and generated state
 #
-# stages, in order: base → app-a → app-b → api → ldap → groups → broker
+# stages, in order: base → app-a → app-b → api → broker → groups
 set -eu
 lab_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$lab_directory/tools/common.sh"
@@ -50,10 +49,6 @@ cmd_apply() {
   cmd_status
 }
 
-cmd_sync() {
-  require_docker
-  compose run --rm --no-deps check /lab/checks/sync.mjs
-}
 
 cmd_verify() {
   check=${1:-}
@@ -75,14 +70,14 @@ cmd_down() {
 
 cmd_reset() {
   require_docker
-  printf 'reset removes: the keycloak-lab containers and network, volumes keycloak-lab-samba-dc and\n'
-  printf 'keycloak-lab-keycloak-db, and .state/{secrets,web-ca,directory-ca,build,stage}. Images stay.\n'
+  printf 'reset removes: the keycloak-lab containers and network, volume\n'
+  printf 'keycloak-lab-broker-db, and .state/{secrets,web-ca,build,stage}. Images stay.\n'
   if [ "${1:-}" != --confirm ] || [ "${2:-}" != DELETE-keycloak-lab ]; then
     printf 'dry run only. To delete: ./lab.sh reset --confirm DELETE-keycloak-lab\n'
     return 0
   fi
   compose down --volumes --remove-orphans
-  rm -rf "$state_directory/secrets" "$state_directory/web-ca" "$state_directory/directory-ca" \
+  rm -rf "$state_directory/secrets" "$state_directory/web-ca" \
     "$state_directory/build" "$stage_file"
   printf 'reset done\n'
 }
@@ -92,7 +87,6 @@ command=${1:-}
 case $command in
   up) cmd_up "$@" ;;
   apply) cmd_apply "$@" ;;
-  sync) cmd_sync "$@" ;;
   verify) cmd_verify "$@" ;;
   status) cmd_status "$@" ;;
   down) cmd_down "$@" ;;

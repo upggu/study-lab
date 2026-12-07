@@ -102,3 +102,11 @@ clients:
     implicitFlowEnabled: false
     directAccessGrantsEnabled: false
     serviceAccountsEnabled: false
+
+groups: []
+
+identityProviders: []
+
+identityProviderMappers: []
+
+components: {}
