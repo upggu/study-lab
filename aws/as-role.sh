@@ -3,7 +3,7 @@
 set -eu
 case "${AWS_ENDPOINT_URL:-}" in
   https://127.0.0.1:9297) ;;
-  *) echo '먼저 ./lab-shell.sh를 실행하세요.' >&2; exit 1 ;;
+  *) echo '현재 터미널에서 로컬 AWS Emulator 연결 설정을 먼저 적용하세요.' >&2; exit 1 ;;
 esac
 role=$1
 shift
