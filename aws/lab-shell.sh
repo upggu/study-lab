@@ -9,9 +9,19 @@ esac
 umask 077
 session_dir=$(mktemp -d)
 trap 'rm -rf -- "$session_dir"' EXIT
-runtime_dir=/home/learner/.aws/emulator/9297
-docker cp "study-aws:$runtime_dir/ca.pem" "$session_dir/ca.pem"
-docker cp "study-aws:$runtime_dir/emulator_credentials" "$session_dir/credentials"
+case "${1:-docker}" in
+  native)
+    runtime_dir="$HOME/.aws/emulator/9297"
+    cp "$runtime_dir/ca.pem" "$session_dir/ca.pem"
+    cp "$runtime_dir/emulator_credentials" "$session_dir/credentials"
+    ;;
+  docker)
+    runtime_dir=/home/learner/.aws/emulator/9297
+    docker cp "study-aws:$runtime_dir/ca.pem" "$session_dir/ca.pem"
+    docker cp "study-aws:$runtime_dir/emulator_credentials" "$session_dir/credentials"
+    ;;
+  *) echo '사용법: ./lab-shell.sh [native|docker]' >&2; exit 2 ;;
+esac
 touch "$session_dir/config"
 endpoint=https://127.0.0.1:9297
 curl --noproxy '*' -fsS --cacert "$session_dir/ca.pem" "$endpoint/__admin/health" >/dev/null
